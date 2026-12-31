@@ -1,0 +1,836 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IPC Console — Hosafe / Jovision</title>
+<style>
+:root{
+  --bg:#10141a; --bg2:#161c24; --bg3:#1d2530; --line:#2a3542;
+  --fg:#d7dee8; --dim:#8494a6; --acc:#3fa7ff; --ok:#37c871; --warn:#ffb02e; --err:#ff5d5d;
+  --radius:8px;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif}
+a{color:var(--acc);text-decoration:none}
+header{background:var(--bg2);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.brand{font-weight:700;font-size:16px;margin-right:8px}
+.brand small{color:var(--dim);font-weight:400}
+.conn{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-left:auto}
+.conn label{display:flex;gap:4px;align-items:center;color:var(--dim);font-size:12px}
+input,select,textarea,button{background:var(--bg3);border:1px solid var(--line);color:var(--fg);border-radius:6px;padding:6px 8px;font:inherit}
+input:focus,select:focus,textarea:focus{outline:1px solid var(--acc)}
+input[type=checkbox]{width:16px;height:16px}
+button{cursor:pointer;background:#233042}
+button:hover{background:#2c3c52}
+button.primary{background:#1c5d99}
+button.primary:hover{background:#2371b8}
+button.danger{background:#7a2323}
+button.danger:hover{background:#9a2b2b}
+.banner{background:#3d2e0e;color:#ffdf9e;padding:6px 16px;font-size:12px;border-bottom:1px solid #6b551c}
+nav{display:flex;flex-wrap:wrap;background:var(--bg2);border-bottom:1px solid var(--line);padding:0 8px;position:sticky;top:0;z-index:5}
+nav button{background:none;border:none;border-bottom:2px solid transparent;border-radius:0;color:var(--dim);padding:10px 12px;font-size:13px}
+nav button.on{color:var(--fg);border-bottom-color:var(--acc);background:var(--bg3)}
+main{padding:16px;max-width:1080px;margin:0 auto}
+section.tab{display:none}
+section.tab.on{display:block}
+.card{background:var(--bg2);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin-bottom:14px}
+.card h3{margin:0 0 4px;font-size:15px}
+.card .desc{color:var(--dim);font-size:12px;margin-bottom:10px}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center}
+.cardfoot{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:10px}
+.sidebyside{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-bottom:14px}
+.sidebyside .card{margin-bottom:0}
+.savebar{display:flex;justify-content:flex-end;align-items:center;gap:12px;margin:2px 2px 26px}
+.savemsg{font-size:13px;color:var(--ok)}
+.grid{display:flex;flex-direction:column;gap:12px}
+.f{display:flex;flex-direction:column;gap:3px}
+.f label{font-size:12px;color:var(--dim)}
+.f input,.f select{width:100%;max-width:360px}
+.f.fchk{flex-direction:row;align-items:center;gap:8px;flex-wrap:wrap}
+.f.fchk input{width:16px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
+.row .f{min-width:130px}
+pre{background:#0b0f14;border:1px solid var(--line);border-radius:6px;padding:8px;overflow:auto;font-size:12px}
+.mono{font-family:ui-monospace,Consolas,monospace}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border:1px solid var(--line);padding:5px 8px;text-align:left}
+th{background:var(--bg3);color:var(--dim)}
+.padbtn{width:52px;height:40px;font-size:16px}
+.ptzpad{display:grid;grid-template-columns:repeat(3,52px);gap:6px;justify-content:center}
+.lens{display:flex;gap:10px;align-items:center}
+.snapshot{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}
+.snapshot img{max-width:480px;width:100%;border:1px solid var(--line);border-radius:6px;background:#000}
+.hint{font-size:11px;color:var(--dim)}
+.kv{display:grid;grid-template-columns:170px 1fr;gap:3px 12px;font-size:13px}
+.kv div:nth-child(odd){color:var(--dim)}
+.copy{cursor:pointer;color:var(--acc);border-bottom:1px dotted var(--acc)}
+footer{padding:20px 16px;color:var(--dim);font-size:11px;text-align:center}
+@media (max-width:640px){ .kv{grid-template-columns:120px 1fr} }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">IPC Console <small id="hwmini">JVS-HI3518EP</small></div>
+</header>
+<div class="banner">⚠ This firmware ignores credentials on its API — treat the camera as unauthenticated. Keep it on a trusted LAN; never port-forward it.</div>
+<nav id="tabs"></nav>
+<main id="main"></main>
+<footer>Static UI for Jovision NVSIP-IPC (H8E-P-10 · JVS-HI3518EP · fw V2.2.4227) — served by the camera itself at /_notes/.</footer>
+<script>
+"use strict";
+const $=(s,r)=>(r||document).querySelector(s), $$=(s,r)=>[...(r||document).querySelectorAll(s)];   // scoped: root arg respected
+
+/* ---------- camera address (derived, no field needed) ---------- */
+const CAMADDR = location.protocol.startsWith('http') ? location.hostname : '192.168.1.12';
+
+/* ---------- URL builder (encodeURIComponent → %20, proven working) ---------- */
+function base(){ return 'http://'+CAMADDR; }
+function cgi(cmd,action,param){
+  let u=base()+'/cgi-bin/jvsweb.cgi?cmd='+encodeURIComponent(cmd);
+  if(action!==undefined && action!=='') u+='&action='+encodeURIComponent(action);
+  if(param!==undefined && param!==null && param!==''){
+    const p=(typeof param==='string')?param:JSON.stringify(param);
+    u+='&param='+encodeURIComponent(p);
+  }
+  return u;
+}
+
+/* ---------- transport ---------- */
+async function camFetch(url,ms){
+  const c=new AbortController(); const t=setTimeout(()=>c.abort(),ms||6000);
+  try{ const r=await fetch(url,{signal:c.signal}); clearTimeout(t); return await r.text(); }
+  catch(e){ clearTimeout(t); throw e; }
+}
+function parseLoose(txt){
+  try{ return JSON.parse(txt); }catch(e){ return {raw:txt}; }
+}
+async function cam(cmd,action,param,quiet){
+  const url=cgi(cmd,action,param);
+  try{
+    const txt=await camFetch(url);
+    return parseLoose(txt);
+  }catch(e){
+    return null;
+  }
+}
+
+/* ---------- path helpers ---------- */
+function getPath(o,path){
+  const parts=String(path).split('.'); let cur=o;
+  for(const p of parts){ if(cur==null) return undefined; cur=cur[p]; }
+  return cur;
+}
+function setPath(o,path,val){
+  const parts=String(path).split('.'); let cur=o;
+  for(let i=0;i<parts.length-1;i++){
+    const k=parts[i], nk=parts[i+1];
+    if(cur[k]==null) cur[k] = isNaN(Number(nk)) ? {} : [];
+    cur=cur[k];
+  }
+  cur[parts[parts.length-1]]=val;
+}
+
+/* ---------- form engine ---------- */
+function fieldHTML(f){
+  const k=f.k?` data-k="${f.k}"`:'';
+  const cls=f.cls||'';
+  if(f.t==='chk')
+    return `<div class="f fchk"><input type="checkbox" data-k="${f.k}" ${f.v?'checked':''} ${f.dis?'disabled':''}><label>${f.l}</label></div>`;
+  if(f.t==='sel'){
+    const opts=f.opts.map(o=>`<option value="${o[0]}" ${String(f.v)===String(o[0])?'selected':''}>${o[1]}</option>`).join('');
+    const num=f.opts.every(o=>String(Number(o[0]))===String(o[0]));
+    return `<div class="f ${cls}"><label>${f.l}</label><select data-k="${f.k}"${num?' data-num="1"':''}>${opts}</select></div>`;
+  }
+  if(f.t==='ro')
+    return `<div class="f ${cls}"><label>${f.l}</label><input data-k="${f.k}" value="${f.v??''}" readonly style="opacity:.6"></div>`;
+  if(f.t==='num')
+    return `<div class="f ${cls}"><label>${f.l}</label><input type="number" data-k="${f.k}" value="${f.v??0}" ${f.min!=null?`min="${f.min}"`:''} ${f.max!=null?`max="${f.max}"`:''} ${f.step?`step="${f.step}"`:''}></div>`;
+  if(f.t==='pwd')
+    return `<div class="f ${cls}"><label>${f.l}</label><input type="password" data-k="${f.k}" value="${f.v??''}"></div>`;
+  return `<div class="f ${cls}"><label>${f.l}</label><input data-k="${f.k}" value="${f.v??''}"></div>`;
+}
+function rectHTML(prefix,i){
+  const r=['x','y','w','h'].map(a=>fieldHTML({t:'num',l:a,k:`${prefix}.${i}.${a}`,v:0,cls:'half'})).join('');
+  return `<div style="border:1px solid var(--line);border-radius:6px;padding:8px;margin-bottom:6px"><div style="font-size:11px;color:var(--dim);margin-bottom:6px">Zone ${i+1}</div><div class="row">${r}</div></div>`;
+}
+function fillForm(root,obj){
+  $$('[data-k]',root).forEach(el=>{
+    const v=getPath(obj,el.dataset.k);
+    if(v===undefined) return;
+    if(el.type==='checkbox') el.checked=Number(v)===1||v===true;
+    else el.value=v;
+  });
+}
+function collect(root){
+  const out={};
+  $$('[data-k]',root).forEach(el=>{
+    let v;
+    if(el.type==='checkbox') v=el.checked?1:0;
+    else if(el.type==='number'||el.type==='range') v=Number(el.value);
+    else if(el.tagName==='SELECT'&&el.dataset.num==='1') v=Number(el.value);
+    else v=el.value;
+    setPath(out,el.dataset.k,v);
+  });
+  return out;
+}
+
+/* ---------- section builder ---------- */
+function section(sec){
+  const wrap=document.createElement('div');
+  wrap.className='card';
+  wrap.innerHTML=`<h3>${sec.name}</h3><div class="desc">${sec.desc||''}</div>`;
+  const grid=document.createElement('div'); grid.className='grid';
+  grid.innerHTML=(sec.fields||[]).map(fieldHTML).join('')+(sec.rectsHTML||'');
+  wrap.appendChild(grid);
+  if(sec.extra) wrap.insertAdjacentHTML('beforeend',sec.extra);
+  const listAction=sec.listAction||'list';
+  async function load(){
+    const d=await cam(sec.cmd,listAction,null,true);
+    if(!d) return;
+    let obj=(d.status==='ok' && d.data!==undefined)?d.data:d;
+    fillForm(grid,obj);
+  }
+  async function apply(){
+    const param=collect(grid);
+    if(sec.beforeApply && sec.beforeApply(param)===false) return false;
+    const r=await cam(sec.cmd,sec.applyAction||'set',param);
+    if(r && !sec.noAutoLoad) await load();
+    return r;
+  }
+  const ret={wrap,grid,load,applyFn:apply};
+  if(CURTAB && !sec.noAutoLoad){ regLoad(CURTAB,load); regApply(CURTAB,{name:sec.name,apply:()=>ret.applyFn(),noConfirm:!!sec.noConfirm}); }
+  if(sec.keepButton){
+    const foot=document.createElement('div'); foot.className='cardfoot';
+    foot.innerHTML=`<span class="savemsg"></span><button class="primary">${sec.btnLabel||'Save'}</button>`;
+    foot.querySelector('button').onclick=async()=>{
+      if(!sec.noConfirm && !confirm(sec.name+'?')) return;
+      const res=await apply();
+      if(sec.afterApply) sec.afterApply(res);
+    };
+    wrap.appendChild(foot);
+  }
+  return ret;
+}
+/* ---------- tabs ---------- */
+const TABDEF=[
+ ['dash','Dashboard'],['video','Video'],['image','Image'],['osd','OSD'],
+ ['network','Network'],['accounts','Accounts'],
+ ['motion','Motion'],['privacy','Privacy'],['alarm','Email Alarm'],
+ ['audio','Audio'],['system','System'],['console','Console']
+];
+const nav=$('#tabs');
+const LOADERS={}, APPLIES={};
+let ACTIVE='dash', CURTAB=null;
+function regLoad(tab,fn){ (LOADERS[tab]=LOADERS[tab]||[]).push(fn); }
+function regApply(tab,entry){ (APPLIES[tab]=APPLIES[tab]||[]).push(entry); }
+async function loadTab(id){ for(const fn of (LOADERS[id]||[])) await fn(); }   // sequential: the 2003 CGI stack can cross-deliver parallel requests
+TABDEF.forEach(([id,name],i)=>{
+  const b=document.createElement('button');
+  b.textContent=name; b.dataset.tab=id;
+  if(i===0) b.classList.add('on');
+  b.onclick=()=>{ $$('#tabs button').forEach(x=>x.classList.remove('on')); b.classList.add('on');
+    $$('section.tab').forEach(x=>x.classList.remove('on')); $('#tab-'+id).classList.add('on');
+    ACTIVE=id; loadTab(id); };
+  nav.appendChild(b);
+});
+function mkTab(id){ const s=document.createElement('section'); s.className='tab'; s.id='tab-'+id;
+  if(id==='dash') s.classList.add('on'); CURTAB=id; $('#main').appendChild(s); return s; }
+
+/* ============ DASHBOARD ============ */
+{
+  const t=mkTab('dash');
+  t.innerHTML=`
+  <div class="card"><h3>Device</h3>
+    <div class="toolbar"><button class="primary" id="d-load">Load device info</button></div>
+    <div class="kv" id="d-info"></div>
+  </div>
+  <div class="card"><h3>Live view</h3>
+    <div class="snapshot">
+      <div><img id="snap" alt="snapshot" style="display:none"><div id="snapmsg" class="hint">no snapshot loaded</div></div>
+      <div>
+        <div class="f"><label>Refresh</label>
+          <select id="snaprate"><option value="0">off</option><option value="2">every 2 s</option><option value="5" selected>every 5 s</option><option value="10">every 10 s</option></select>
+        </div>
+        <p class="hint">Still image: captured to <span class="copy">/cgi-bin/snapshot/snap.jpg</span>
+        (the vendor's getsnapshot.cgi is broken in this build; this path is the working one).
+        For real video use RTSP:</p>
+        <div class="mono" style="font-size:12px">
+          <div>main: <span class="copy" id="r0">rtsp://192.168.1.12/live0.264</span></div>
+          <div>sub:&nbsp; <span class="copy" id="r1">rtsp://192.168.1.12/live1.264</span></div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+  async function dashLoad(){
+    const d=await cam('webdevinfo','list',null,true), i2=await cam('webipcinfo','list',null,true),
+          p=await cam('yst','get_port',null,true), v=await cam('yst','get_video',null,true);
+    const kv=$('#d-info'); kv.innerHTML='';
+    const put=(k,v)=>kv.insertAdjacentHTML('beforeend',`<div>${k}</div><div class="mono">${v}</div>`);
+    if(d){ put('Hardware',d.hardware||'?'); put('Firmware',d.firmware||'?'); put('Serial',d.sn||'?');
+           put('Type',(d.type||'?')+' · model '+(d.model||'?')); put('Channels',d.channelCnt+' · streams '+d.streamCnt); }
+    if(i2){ put('Product',i2.product||'?'); put('Device name',i2.acDevName||'?'); put('Clock',i2.date||'?');
+            put('NTP',(i2.bSntp?'on':'off')+' → '+(i2.ntpServer||'?')+' (tz '+i2.tz+')'); }
+    if(p&&p.data) put('Control port (CloudSEE)',p.data.nPort);
+    if(v&&v.data&&v.data[0]) put('Streams',v.data.map(s=>s.stream0+' , '+s.stream1).join(' | '));
+    if(i2 && i2.date){
+      const camMs=Date.parse(i2.date.replace(' ','T')+'Z');
+      if(!isNaN(camMs)){
+        const drift=Math.abs(Date.now()-camMs);
+        if(drift>5*60*1000){
+          const d2=new Date(), pad=n=>String(n).padStart(2,'0');
+          const ts=`${d2.getUTCFullYear()}-${pad(d2.getUTCMonth()+1)}-${pad(d2.getUTCDate())}-${pad(d2.getUTCHours())}:${pad(d2.getUTCMinutes())}:${pad(d2.getUTCSeconds())}`;
+          await cam('webipcinfo','settime',ts,true);
+          put('Clock','was off by '+Math.round(drift/60000)+' min — auto-corrected from this browser');
+        }
+      }
+    }
+  }
+  $('#d-load').onclick=dashLoad;
+  regLoad('dash',dashLoad);
+  const img=$('#snap'), msg=$('#snapmsg'); let snapTimer=null;
+  async function refreshSnap(){
+    msg.textContent='capturing…';
+    try{ await fetch(cgi('websnapshot','1','snapshot'), {mode:'no-cors'}); }catch(e){}
+    setTimeout(()=>{ img.src=base()+'/cgi-bin/snapshot/snap.jpg?t='+Date.now(); }, 700);
+  }
+  img.onerror=()=>{ img.style.display='none'; msg.textContent='snapshot unavailable (check address / camera online)'; };
+  img.onload=()=>{ img.style.display='block'; msg.textContent=''; };
+  $('#snaprate').onchange=()=>{ clearInterval(snapTimer);
+    const s=Number($('#snaprate').value); if(s>0){ refreshSnap(); snapTimer=setInterval(refreshSnap,s*1000);} };
+  const snapBtn=document.createElement('button'); snapBtn.textContent='Take snapshot';
+  snapBtn.onclick=refreshSnap;
+  $('#snaprate').parentNode.appendChild(snapBtn);
+  refreshSnap();
+  document.addEventListener('click',e=>{
+    if(e.target.classList&&e.target.classList.contains('copy')){
+      navigator.clipboard&&navigator.clipboard.writeText(e.target.textContent);
+      const old=e.target.textContent; e.target.textContent='copied!';
+      setTimeout(()=>e.target.textContent=old,900);
+    }
+  });
+  $('#r0').textContent='rtsp://'+CAMADDR+'/live0.264';
+  $('#r1').textContent='rtsp://'+CAMADDR+'/live1.264';
+}
+
+/* ============ VIDEO ============ */
+{
+  const t=mkTab('video');
+  const streamFields=(v)=>[
+    {t:'num',l:'width',k:'width',v:v.width,min:64,max:1280},
+    {t:'num',l:'height',k:'height',v:v.height,min:64,max:720},
+    {t:'num',l:'framerate',k:'framerate',v:v.framerate,min:5,max:30},
+    {t:'num',l:'bitrate (kbps)',k:'bitrate',v:v.bitrate,min:32,max:10240},
+    {t:'num',l:'GOP',k:'ngop_s',v:v.ngop_s,min:1,max:60},
+    {t:'sel',l:'rate control',k:'rcMode',v:v.rcMode,opts:[[0,'CBR'],[1,'VBR'],[2,'MJPEG?']]},
+    {t:'num',l:'quality',k:'quality',v:v.quality,min:1,max:100},
+    {t:'num',l:'minQP',k:'minQP',v:v.minQP,min:0,max:51},
+    {t:'num',l:'maxQP',k:'maxQP',v:v.maxQP,min:0,max:51},
+    {t:'chk',l:'audio',k:'bAudioEn',v:v.bAudioEn},
+    {t:'chk',l:'enabled',k:'bEnable',v:v.bEnable},
+  ];
+  const s1=section({name:'Main stream — CH1',cmd:'webstream 1',desc:'Primary stream (default 1280×720).',
+    fields:streamFields({width:1280,height:720,framerate:25,bitrate:2048,ngop_s:2,rcMode:1,quality:40,minQP:24,maxQP:46,bAudioEn:1,bEnable:1})});
+  const s2=section({name:'Sub stream — CH2',cmd:'webstream 2',desc:'Secondary stream (default 352×288).',
+    fields:streamFields({width:352,height:288,framerate:25,bitrate:405,ngop_s:2,rcMode:1,quality:40,minQP:24,maxQP:46,bAudioEn:1,bEnable:1})});
+  const DEF_CH1={bEnable:1,bAudioEn:1,width:1280,height:720,framerate:25,bitrate:2048,ngop_s:2,rcMode:1,encLevel:1,quality:40,minQP:24,maxQP:46};
+  const DEF_CH2={bEnable:1,bAudioEn:1,width:352,height:288,framerate:25,bitrate:405,ngop_s:2,rcMode:1,encLevel:1,quality:40,minQP:24,maxQP:46};
+  const resetFoot=(sec,cmd,def,label)=>{
+    const foot=document.createElement('div'); foot.className='cardfoot';
+    foot.innerHTML='<button>Reset to defaults</button>';
+    foot.querySelector('button').onclick=async()=>{
+      if(!confirm('Reset '+label+' to factory defaults?')) return;
+      const r=await cam(cmd,'set',def);
+      if(r) await sec.load();
+    };
+    sec.wrap.appendChild(foot);
+  };
+  resetFoot(s1,'webstream 1',DEF_CH1,'CH1 (main stream)');
+  resetFoot(s2,'webstream 2',DEF_CH2,'CH2 (sub stream)');
+  const pair=document.createElement('div'); pair.className='sidebyside';
+  pair.appendChild(s1.wrap); pair.appendChild(s2.wrap);
+  t.appendChild(pair);
+  const c=document.createElement('div'); c.className='card';
+  c.innerHTML=`<h3>Stream abilities</h3><div class="toolbar"><button class="primary" id="v-ab1">CH1 ability</button><button id="v-ab2">CH2 ability</button></div><pre id="v-about">—</pre>`;
+  t.appendChild(c);
+  $('#v-ab1').onclick=async()=>{ $('#v-about').textContent=JSON.stringify(await cam('webstream -c1 1','ability'),null,1); };
+  $('#v-ab2').onclick=async()=>{ $('#v-about').textContent=JSON.stringify(await cam('webstream -c2 2','ability'),null,1); };
+}
+
+/* ============ IMAGE ============ */
+{
+  const t=mkTab('image');
+  const s=section({name:'Image settings',cmd:'webimage',
+    desc:'ISP image controls. exposureMax is a multiplier-ish field (vendor semantics), exposureMin in µs.',
+    fields:[
+      {t:'num',l:'brightness',k:'brightness',v:128,min:0,max:255},
+      {t:'num',l:'contrast',k:'contrast',v:128,min:0,max:255},
+      {t:'num',l:'saturation',k:'saturation',v:128,min:0,max:255},
+      {t:'num',l:'sharpness',k:'sharpen',v:128,min:0,max:255},
+      {t:'num',l:'exposureMax',k:'exposureMax',v:3},
+      {t:'num',l:'exposureMin',k:'exposureMin',v:100000},
+      {t:'num',l:'scene',k:'scene',v:1,min:0,max:9},
+      {t:'sel',l:'day/night mode',k:'daynightMode',v:0,opts:[[0,'auto'],[1,'day'],[2,'night']]},
+      {t:'num',l:'day start (hour)',k:'dayStart.0.hour',v:6,min:0,max:23},
+      {t:'num',l:'day start (min)',k:'dayStart.0.minute',v:0,min:0,max:59},
+      {t:'num',l:'day end (hour)',k:'dayEnd.0.hour',v:18,min:0,max:23},
+      {t:'num',l:'day end (min)',k:'dayEnd.0.minute',v:0,min:0,max:59},
+      {t:'chk',l:'auto white balance',k:'bEnableAWB',v:1},
+      {t:'chk',l:'WDR',k:'bEnableWDynamic',v:0},
+      {t:'chk',l:'night optimization',k:'bNightOptimization',v:1},
+      {t:'chk',l:'mirror?',k:'bEnableMI',v:0},
+      {t:'chk',l:'flip?',k:'bEnableST',v:0},
+      {t:'chk',l:'no color',k:'bEnableNoC',v:0},
+      {t:'chk',l:'auto low framerate',k:'bAutoLowFrameEn',v:0},
+    ]});
+  t.appendChild(s.wrap);
+}
+
+/* ============ OSD ============ */
+{
+  const t=mkTab('osd');
+  const osdFields=(v)=>[
+      {t:'chk',l:'show OSD',k:'bShowOSD',v:v.bShowOSD},
+      {t:'txt',l:'channel name',k:'channelName',v:v.channelName},
+      {t:'txt',l:'time format',k:'timeFormat',v:v.timeFormat},
+      {t:'sel',l:'name position',k:'position',v:v.position,opts:[[0,'top left'],[1,'bottom left'],[2,'top right'],[3,'bottom right']]},
+      {t:'sel',l:'time position',k:'timePos',v:v.timePos,opts:[[0,'top left'],[1,'bottom left'],[2,'top right'],[3,'bottom right']]},
+      {t:'chk',l:'invert color',k:'osdbInvColEn',v:v.osdbInvColEn},
+      {t:'chk',l:'large OSD',k:'bLargeOSD',v:v.bLargeOSD},
+  ];
+  const s1=section({name:'OSD — CH1 · main (live0.264)',cmd:'webosd 1',
+    fields:osdFields({bShowOSD:1,channelName:'HD IPC',timeFormat:'YYYY-MM-DD hh:mm:ss',position:0,timePos:2,osdbInvColEn:0,bLargeOSD:1})});
+  const s2=section({name:'OSD — CH2 · sub (live1.264)',cmd:'webosd 2',
+    fields:osdFields({bShowOSD:1,channelName:'HD IPC',timeFormat:'YYYY-MM-DD hh:mm:ss',position:1,timePos:2,osdbInvColEn:0,bLargeOSD:1})});
+  const pair=document.createElement('div'); pair.className='sidebyside';
+  pair.appendChild(s1.wrap); pair.appendChild(s2.wrap);
+  t.appendChild(pair);
+}
+
+/* ============ NETWORK ============ */
+{
+  const t=mkTab('network');
+  t.insertAdjacentHTML('beforeend',`<div class="banner" style="border:1px solid #6b551c;margin-bottom:14px">
+    Changing the IP moves the camera — afterwards reopen this page at http://&lt;new-ip&gt;/_notes/.
+    Rescue: the camera always answers on 169.254.0.1 (direct cable), and a deleted/mangled
+    interface.cfg makes it fall back to DHCP.</div>`);
+  const s=section({name:'Network interface',cmd:'webifconfig',
+    desc:'Static/DHCP, address, mask, gateway and DNS (stored in /etc/network/interface.cfg). Changes apply immediately — no reboot needed.',
+    fields:[
+      {t:'sel',l:'mode (inet)',k:'inet',v:'static',opts:[['static','static'],['dhcp','dhcp'],['ppp','pppoe']]},
+      {t:'txt',l:'IP address',k:'eth.addr',v:'192.168.1.12'},
+      {t:'txt',l:'netmask',k:'eth.mask',v:'255.255.255.0'},
+      {t:'txt',l:'gateway',k:'eth.gateway',v:'192.168.1.1'},
+      {t:'txt',l:'DNS',k:'eth.dns',v:'192.168.1.1'},
+      {t:'ro',l:'MAC (info)',k:'eth.mac',v:'e0:62:90:fd:07:ba'},
+    ]});
+  s.applyFn=async()=>{
+    const p=collect(s.grid);
+    p.eth.bDHCP=(p.inet==='dhcp')?1:0;
+    const cur=await cam('webifconfig','list',null,true);
+    const obj=cur ? {...cur, inet:p.inet, eth:{...cur.eth, ...p.eth}} : p;  // merge keeps eth.name etc.
+    obj.eth.name=obj.eth.name||'eth0';   // guard: live config may carry an empty name
+    if(obj.inet==='dhcp'){
+      if(!confirm('Camera will switch to DHCP — it gets its address from your router.\nFind the camera in your router\'s client list and reopen the UI there.')) return false;
+    }
+    if(obj.inet==='static' && obj.eth.addr!==CAMADDR){
+      if(!confirm('Camera IP will change to '+obj.eth.addr+' — this applies IMMEDIATELY.\nThe page will automatically follow the camera to http://'+obj.eth.addr+'/_notes/')) return false;
+    }
+    const r=await cam('webifconfig','set',obj);
+    if(obj.inet==='dhcp') return true;                     // new address comes from the router
+    if(obj.inet==='static' && obj.eth.addr!==CAMADDR){    // camera is moving: follow it
+      const ip=obj.eth.addr, msg=$('#tab-network .savemsg'), t0=Date.now();
+      (async()=>{
+        while(Date.now()-t0<30000){
+          await new Promise(rs=>setTimeout(rs,1000));
+          msg.textContent='Camera switching to '+ip+'… ('+Math.round((Date.now()-t0)/1000)+'s)';
+          try{
+            await fetch('http://'+ip+'/ping.html?t='+Date.now(),{mode:'no-cors',cache:'no-store'});
+            location.href='http://'+ip+'/_notes/';
+            return;
+          }catch(e){}
+        }
+        msg.textContent='Saved — but the camera did not answer at '+ip+'. Find it there and reopen the UI.';
+      })();
+      return true;
+    }
+    if(r!==null){ await s.load(); return true; }
+    return false;
+  };
+  t.appendChild(s.wrap);
+}
+
+/* ============ ACCOUNTS ============ */
+{
+  const t=mkTab('accounts');
+  t.insertAdjacentHTML('beforeend',`<div class="banner" style="border:1px solid #6b551c;margin-bottom:14px">
+    ⚠ The web accounts below do NOT protect the API — this firmware ignores credentials on every
+    CGI command. They only gate the vendor's old login page.</div>`);
+  const c=document.createElement('div'); c.className='card';
+  c.innerHTML=`<h3>Web accounts</h3><div id="a-table"></div>`;
+  t.appendChild(c);
+  const listAccts=async()=>{
+    const d=await cam('account','list');
+    if(!d) return;
+    const rows=(Array.isArray(d)?d:(d.data||[])).map(a=>{
+      const id=String(a.acID).replace(/"/g,'&quot;'), pw=String(a.acPW||'').replace(/"/g,'&quot;');
+      return `<tr><td>${a.acID}</td><td class="mono">${a.acPW||'<i>(empty)</i>'}</td><td>${a.acDescript||''}</td><td>${a.nPower===20?'admin':(a.nPower===2?'user':a.nPower)}</td>
+        <td><button class="a-del" data-id="${id}" data-pw="${pw}">delete</button> <button class="a-pw" data-id="${id}" data-pw="${pw}">edit password</button></td></tr>`;
+    }).join('');
+    $('#a-table').innerHTML=`<table><tr><th>user</th><th>password</th><th>description</th><th>role</th><th>actions</th></tr>${rows}</table>`;
+    $$('#a-table .a-del').forEach(b=>b.onclick=async()=>{
+      if(!confirm('Delete user "'+b.dataset.id+'"?')) return;
+      await cam('account','del',{acID:b.dataset.id});
+      listAccts();
+    });
+    $$('#a-table .a-pw').forEach(b=>b.onclick=async()=>{
+      const np=prompt('New password for "'+b.dataset.id+'":');
+      if(np===null) return;
+      await cam('account','modify',{acID:b.dataset.id,acOldPW:b.dataset.pw,acNewPW:np});
+      listAccts();
+    });
+  };
+  regLoad('accounts',listAccts);
+  const mk=(name,desc,fields,action,opts)=>{
+    const s=section({name,cmd:'account',desc,applyAction:action,fields,noAutoLoad:true,keepButton:true,...(opts||{})});
+    t.appendChild(s.wrap);
+    return s;
+  };
+  let addMsgTimer=null;
+  const sAdd=mk('Add account','Create a new web UI account.',[
+    {t:'txt',l:'username',k:'acID',v:''},{t:'txt',l:'password',k:'acPW',v:''},
+    {t:'txt',l:'description',k:'acDescript',v:''}],'add',
+    {btnLabel:'Add',noConfirm:true,afterApply:(res)=>{
+      const msg=sAdd.wrap.querySelector('.cardfoot .savemsg');
+      if(addMsgTimer) clearTimeout(addMsgTimer);
+      const stat = res===null ? null : (res && res.status!==undefined ? res.status : (res && res.raw!==undefined ? res.raw : undefined));
+      const ok = res!==null && (stat==='ok' || stat===undefined);
+      if(ok){
+        $$('[data-k]',sAdd.grid).forEach(el=>{ if(el.type!=='checkbox') el.value=''; else el.checked=false; });
+        msg.style.color='var(--ok)'; msg.textContent='Added ✓';
+      }else{
+        msg.style.color='var(--err)';
+        msg.textContent='Failed ✗ — '+(stat===null?'camera unreachable':String(stat));
+      }
+      addMsgTimer=setTimeout(()=>{ msg.textContent=''; },4000);
+      listAccts();
+    }});
+  mk('Check credentials','Validate a login pair (the old login page used this).',[
+    {t:'txt',l:'username',k:'acID',v:'admin'},{t:'pwd',l:'password',k:'acPW',v:''}],'check');
+}
+
+/* ============ MOTION ============ */
+{
+  const t=mkTab('motion');
+  const motionFields=(v)=>[
+      {t:'chk',l:'enabled',k:'bEnable',v:v.bEnable},
+      {t:'chk',l:'record on motion',k:'bEnableRecord',v:v.bEnableRecord,dis:1},
+      {t:'num',l:'sensitivity',k:'nSensitivity',v:v.nSensitivity,min:1,max:100},
+      {t:'num',l:'threshold',k:'nThreshold',v:v.nThreshold,min:1,max:100},
+      {t:'num',l:'zone count',k:'nRectNum',v:v.nRectNum,min:0,max:4},
+      {t:'num',l:'delay (s)',k:'nDelay',v:v.nDelay,min:1,max:600},
+      {t:'chk',l:'notify client',k:'bOutClient',v:v.bOutClient},
+      {t:'chk',l:'send email',k:'bOutEMail',v:v.bOutEMail},
+  ];
+  const motionDesc='Zones are x/y/w/h (0-100). nRectNum = number of active zones. Outputs: alarm routing.';
+  const mkMotion=(ch,label,v)=>section({name:'Motion detection — '+label,cmd:'webmdetect '+ch,
+    desc:motionDesc,fields:motionFields(v),rectsHTML:[0,1,2,3].map(i=>rectHTML('stRect',i)).join('')});
+  const s1=mkMotion(1,'CH1 · main (live0.264)',
+    {bEnable:0,bEnableRecord:1,nSensitivity:60,nThreshold:15,nRectNum:0,nDelay:10,bOutClient:0,bOutEMail:0});
+  const s2=mkMotion(2,'CH2 · sub (live1.264)',
+    {bEnable:0,bEnableRecord:0,nSensitivity:0,nThreshold:0,nRectNum:0,nDelay:10,bOutClient:0,bOutEMail:0});
+  const pair=document.createElement('div'); pair.className='sidebyside';
+  pair.appendChild(s1.wrap); pair.appendChild(s2.wrap);
+  t.appendChild(pair);
+}
+
+/* ============ PRIVACY ============ */
+{
+  const t=mkTab('privacy');
+  const s=section({name:'Privacy masks',cmd:'webprivacy 1',noConfirm:true,
+    desc:'Masked areas are blacked out in both streams. Zones: x/y/w/h 0-100.',
+    fields:[{t:'chk',l:'enabled',k:'bEnable',v:0}],
+    rectsHTML:[0,1,2,3].map(i=>rectHTML('stRect',i)).join('')});
+  t.appendChild(s.wrap);
+}
+
+/* ============ EMAIL ALARM ============ */
+{
+  const t=mkTab('alarm');
+  const s=section({name:'Email alarm (SMTP)',cmd:'webalarm',
+    desc:'SMTP account used for motion/audio alarm mails. Fill with your own SMTP (e.g. Gmail with app-password).',
+    fields:[
+      {t:'chk',l:'alarm enable',k:'bEnable',v:1},
+      {t:'txt',l:'sender address',k:'sender',v:'ipcmail@163.com'},
+      {t:'txt',l:'SMTP server',k:'server',v:'smtp.163.com'},
+      {t:'num',l:'SMTP port',k:'port',v:25},
+      {t:'txt',l:'crypto',k:'crypto',v:'none'},
+      {t:'txt',l:'SMTP username',k:'username',v:'ipcmail'},
+      {t:'pwd',l:'SMTP password',k:'passwd',v:''},
+      {t:'txt',l:'receiver 1',k:'receiver0',v:''},
+      {t:'txt',l:'receiver 2',k:'receiver1',v:''},
+      {t:'txt',l:'receiver 3',k:'receiver2',v:''},
+      {t:'txt',l:'receiver 4',k:'receiver3',v:''},
+      {t:'num',l:'alarm delay (s)',k:'delay',v:10,min:1,max:600},
+      {t:'chk',l:'alarm sound',k:'bAlarmSoundEnable',v:0},
+    ]});
+  t.appendChild(s.wrap);
+}
+
+/* ============ AUDIO ============ */
+{
+  const t=mkTab('audio');
+  const sMic=section({name:'Microphone',cmd:'webaudio',
+    desc:'Microphone input settings.',
+    fields:[
+      {t:'sel',l:'sample rate',k:'sampleRate',v:8000,opts:[[8000,'8 kHz'],[16000,'16 kHz']]},
+      {t:'num',l:'bit width',k:'bitWidth',v:1},
+      {t:'num',l:'encode type',k:'encType',v:2},
+      {t:'num',l:'level',k:'level',v:2,min:0,max:5},
+      {t:'chk',l:'muted',k:'muted',v:1},
+      {t:'num',l:'mic gain',k:'micGain',v:14,min:0,max:31},
+    ]});
+  const sDet=section({name:'Sound detection',cmd:'webad 1',
+    desc:'Trigger alarms from loud sound.',
+    fields:[
+      {t:'chk',l:'enabled',k:'bEnable',v:1},
+      {t:'chk',l:'record on alarm',k:'bEnableRecord',v:1,dis:1},
+      {t:'num',l:'threshold',k:'ADThreshold',v:80,min:1,max:100},
+      {t:'num',l:'interval (s)',k:'ADTimeInterval',v:60,min:1,max:3600},
+      {t:'num',l:'percentage',k:'ADPercentage',v:30,min:1,max:100},
+      {t:'chk',l:'notify client',k:'bOutClient',v:1},
+      {t:'chk',l:'send email',k:'bOutEMail',v:1},
+      {t:'chk',l:'buzzing',k:'bBuzzing',v:1},
+    ]});
+  const pair=document.createElement('div'); pair.className='sidebyside';
+  pair.appendChild(sMic.wrap); pair.appendChild(sDet.wrap);
+  t.appendChild(pair);
+}
+
+/* ============ SYSTEM ============ */
+{
+  const t=mkTab('system');
+  const s=section({name:'Device & clock',cmd:'webipcinfo',
+    desc:'Device name, timezone and reboot schedule. The camera has no internet and no working clock source — its clock is set from your browser (automatically on the Dashboard when off by >5 min, or with the button below). Save merges your changes into the complete config (partial sets lose unset fields after a reboot).',
+    fields:[
+      {t:'txt',l:'device name',k:'acDevName',v:'HD IPC'},
+      {t:'txt',l:'nickname',k:'nickName',v:''},
+      {t:'chk',l:'use NTP (SNTP)',k:'bSntp',v:1},
+      {t:'txt',l:'NTP server',k:'ntpServer',v:'ntp.fudan.edu.cn'},
+      {t:'num',l:'NTP interval (h)',k:'sntpInterval',v:24,min:1,max:168},
+      {t:'num',l:'timezone (8=GMT+8)',k:'tz',v:8,min:-12,max:14},
+      {t:'chk',l:'DST',k:'bDST',v:0},
+      {t:'chk',l:'IP self-adaption',k:'bIPSelfAdapt',v:1},
+      {t:'num',l:'auto reboot day (0=off)',k:'rebootDay',v:0,min:0,max:7},
+      {t:'num',l:'auto reboot hour',k:'rebootHour',v:1,min:0,max:23},
+    ],listAction:'list'});
+  s.applyFn=async()=>{
+    const cur=await cam('webipcinfo','list',null,true);
+    if(!cur) return false;
+    const obj=(cur.status!==undefined && cur.data!==undefined && cur.data!==null)?{...cur.data}:{...cur};
+    delete obj.raw; delete obj.date; delete obj.nDeviceInfo;   // never echo the clock back
+    const patch=collect(s.grid);
+    Object.keys(patch).forEach(k=>obj[k]=patch[k]);
+    const r=await cam('webipcinfo','set',obj);
+    if(r) await s.load();
+    return !!r;
+  };
+  t.appendChild(s.wrap);
+  const c=document.createElement('div'); c.className='card';
+  c.innerHTML=`<h3>Actions</h3><div class="toolbar">
+    <button class="primary" id="sy-time">Sync time now (from this browser)</button>
+    <button class="danger" id="sy-reboot">Reboot camera</button>
+    <button class="danger" id="sy-soft">Soft reset</button>
+    <button class="danger" id="sy-factory">Factory reset</button></div>
+    <p class="hint">Factory reset reformats the config partition — the web UI hook (/etc/conf.d/startup.sh) will be removed too.</p>
+    <div id="sy-status" class="hint" style="font-size:13px"></div>`;
+  t.appendChild(c);
+  $('#sy-time').onclick=async()=>{
+    const d=new Date(), pad=n=>String(n).padStart(2,'0');
+    const ts=`${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}-${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+    const r=await cam('webipcinfo','settime',ts);
+    syStatus(r===null?'Time sync failed — camera unreachable.':'Clock set from this browser ✓');
+  };
+  const syBtns=$$('#sy-time,#sy-reboot,#sy-soft,#sy-factory');
+  const syStatus=msg=>{ $('#sy-status').textContent=msg; };
+  async function pingUp(){
+    try{ await fetch(base()+'/ping.html?t='+Date.now(),{mode:'no-cors',cache:'no-store'}); return true; }
+    catch(e){ return false; }
+  }
+  async function camDown(url,confirmMsg,goneMsg){
+    if(!confirm(confirmMsg)) return;
+    syBtns.forEach(b=>b.disabled=true);
+    syStatus(goneMsg+' Sending command…');
+    let resp='';
+    try{ const r=await fetch(url); resp=await r.text(); }catch(e){ resp=''; }
+    if(resp.indexOf('param error')>=0){
+      syStatus('✗ Camera rejected the command (param error) — nothing happened.');
+      syBtns.forEach(b=>b.disabled=false);
+      loadTab(ACTIVE);
+      return;
+    }
+    const t0=Date.now();
+    syStatus(goneMsg+' Waiting for the camera to go down…');
+    let down=false;
+    while(Date.now()-t0<90000){
+      await new Promise(r=>setTimeout(r,2000));
+      if(!(await pingUp())){ down=true; break; }
+    }
+    if(!down){
+      syStatus(goneMsg+' Camera never went down — command may not have taken effect.');
+      syBtns.forEach(b=>b.disabled=false);
+      loadTab(ACTIVE);
+      return;
+    }
+    syStatus(goneMsg+' Camera is down — waiting for it to come back…');
+    let back=false;
+    while(Date.now()-t0<330000){
+      await new Promise(r=>setTimeout(r,3000));
+      if(await pingUp()){ back=true; break; }
+      syStatus(goneMsg+' Camera is down… ('+Math.round((Date.now()-t0)/1000)+'s)');
+    }
+    if(back){
+      syStatus('Camera is back — reloading settings…');
+      for(let i=0;i<8;i++){
+        await new Promise(r=>setTimeout(r,2500));
+        const ok=await cam('webdevinfo','list',null,true);
+        if(ok) break;
+      }
+      syStatus('Camera is back online after '+Math.round((Date.now()-t0)/1000)+'s.');
+      loadTab(ACTIVE);
+    }else{
+      syStatus('Camera did not return within ~5 minutes — check power/network.');
+    }
+    syStatus(''); syBtns.forEach(b=>b.disabled=false);
+  }
+  $('#sy-reboot').onclick=()=>camDown(cgi('system','reboot'),
+    'Reboot the camera? It will be offline for ~1 minute.','Rebooting…');
+  $('#sy-soft').onclick=()=>camDown(cgi('webipcinfo','system softreset'),
+    'Soft reset (restarts services, keeps network)?','Soft reset…');
+  $('#sy-factory').onclick=()=>{
+    if(!confirm('Really erase all settings? This cannot be undone.')) return;
+    camDown(cgi('webipcinfo','system reset'),
+      'FACTORY RESET: all settings return to defaults and the /_notes/ UI hook is wiped. Continue?','Factory reset…');
+  };
+  const sec=document.createElement('div'); sec.className='card';
+  sec.innerHTML=`<h3>Services</h3>
+    <div class="f fchk"><input type="checkbox" id="telnet-toggle"><label>telnet access (port 23)</label></div>
+    <div class="hint" id="telnet-status" style="margin-top:6px"></div>`;
+  t.appendChild(sec);
+  const telnetToggle=sec.querySelector('#telnet-toggle');
+  const telnetStatus=sec.querySelector('#telnet-status');
+  async function telnetRefresh(){
+    try{
+      const r=await camFetch(base()+'/cgi-bin/transfer_8127?action=status');
+      const st=JSON.parse(r);
+      telnetToggle.checked = st.status==='running';
+      telnetStatus.textContent = st.status==='running' ? 'telnet is running (root/jvbzd — full shell)' : 'telnet is stopped';
+    }catch(e){
+      telnetStatus.textContent='cannot reach the telnet control CGI';
+    }
+  }
+  telnetToggle.addEventListener('change',async()=>{
+    const action=telnetToggle.checked?'start':'stop';
+    try{
+      await camFetch(base()+'/cgi-bin/transfer_8127?action='+action);
+    }catch(e){}
+    telnetRefresh();
+  });
+  regLoad('system',telnetRefresh);
+  const c2=document.createElement('div'); c2.className='card';
+  c2.innerHTML=`<h3>Camera files on the writable partition</h3><div class="desc">Reference — read-only view of the config storage layout.</div>
+   <pre>/etc/conf.d/
+├── startup.sh        ← boot hook (this UI's mount + optional security toggles)
+├── jovision/
+│   ├── SystemCfg.ini ← all camera settings (sctrl's database)
+│   ├── account.dat   ← web accounts
+│   ├── sensor.sh     ← SENSOR=ov9712
+│   ├── network/      ← interface.cfg, mac.cfg
+│   └── webui/        ← this UI (index.html), served at /_notes/
+└── fixed/fixed       ← firstversion=V2.2.4227</pre>`;
+  t.appendChild(c2);
+}
+
+/* ============ CONSOLE ============ */
+{
+  const t=mkTab('console');
+  const c=document.createElement('div'); c.className='card';
+  const cmds=['webdevinfo','webipcinfo','webifconfig','webwifi','webstream 1','webstream 2','webimage','webosd 1','webaudio','webalarm','webad','webmdetect 1','webprivacy 1','webrecord 1','webstorage','account','ptz','mptz','yst','system','multimedia','websnapshot','timer','stream','webhelp','redirect','webled','wdtoff'];
+  c.innerHTML=`<h3>Raw command console</h3>
+    <div class="desc">Direct access to every command the firmware advertises. param must be valid JSON when used.</div>
+    <div class="row">
+      <div class="f"><label>cmd</label><input id="c-cmd" list="cmdlist" value="webdevinfo" style="width:170px"></div>
+      <div class="f"><label>action</label><input id="c-act" value="list"></div>
+      <div class="f" style="flex:1;min-width:260px"><label>param (JSON, optional)</label><input id="c-par" placeholder='{"key":"value"}'></div>
+      <button class="primary" id="c-run">Run</button>
+    </div>
+    <datalist id="cmdlist">${cmds.map(x=>`<option value="${x}">`).join('')}</datalist>
+    <div class="toolbar" style="margin-top:8px">
+      <a target="_blank" id="c-url">open this request in a tab ↗</a></div>
+    <pre id="c-out" style="margin-top:10px">—</pre>`;
+  t.appendChild(c);
+  const upd=()=>{ let p=$('#c-par').value.trim();
+    $('#c-url').href=cgi($('#c-cmd').value.trim(),$('#c-act').value.trim(),p?p:undefined); };
+  ['c-cmd','c-act','c-par'].forEach(id=>$('#'+id).addEventListener('change',upd)); upd();
+  $('#c-run').onclick=async()=>{
+    let p=$('#c-par').value.trim(), pj;
+    if(p){ try{ pj=JSON.parse(p); }catch(e){ if(!confirm('param is not valid JSON — send as raw string?')) return; pj=p; } }
+    try{
+      $('#c-out').textContent=await camFetch(cgi($('#c-cmd').value.trim(),$('#c-act').value.trim(),pj));
+    }catch(e){
+      $('#c-out').textContent='Request failed — camera unreachable.';
+    }
+  };
+  const c2=document.createElement('div'); c2.className='card';
+  c2.innerHTML=`<h3>Command reference</h3><div class="desc">From the firmware's own <span class="mono">cmd=webhelp</span>.</div><pre>mptz        motor ptz
+timer       display all timer list
+stream      for stream test
+account     account operation cmd
+webalarm    alarm operation command
+webmdetect  motion detect operation command
+webprivacy  privacy operation command
+webrecord   record operation command
+webstorage  storage operation command
+webstream   stream operation command
+webifconfig ifconfig operation command
+webwifi     wifi operation command
+webosd      osd operation command
+websnapshot Have a snapshot of the channel
+webhelp     Display help info
+webipcinfo  ipcinfo operation command
+webdevinfo  webdevinfo operation command
+webimage    image operation command
+yst         yst operation command (get_port, get_video, list)
+system      websystem operation command (reboot)
+multimedia  multimedia operation command
+ptz         ptz operation command
+webaudio    webaudio operation command
+redirect    redirect stdout stderror
+webled      led control command
+webad       audio detect</pre>`;
+  t.appendChild(c2);
+}
+
+/* ---------- boot ---------- */
+TABDEF.forEach(([id])=>{
+  if(!(APPLIES[id]||[]).length) return;
+  const bar=document.createElement('div'); bar.className='savebar';
+  bar.innerHTML='<span class="savemsg"></span><button class="primary" style="padding:8px 28px">Save</button>';
+  bar.querySelector('button').onclick=async ev=>{
+    const list=APPLIES[id]||[];
+    if(!list.length) return;
+    if(!list.every(x=>x.noConfirm) && !confirm('Save changes to: '+list.map(x=>x.name).join(', ')+'?')) return;
+    const btn=ev.target; btn.disabled=true;
+    const msg=bar.querySelector('.savemsg');
+    let ok=true;
+    for(const x of list){ if(!(await x.apply())) ok=false; }
+    btn.disabled=false;
+    msg.textContent=ok?'Saved ✓':'Some changes failed ✗ — the forms re-read show the camera state';
+    setTimeout(()=>{ msg.textContent=''; },4000);
+  };
+  $('#tab-'+id).appendChild(bar);
+});
+loadTab('dash');
+</script>
+</body>
+</html>
