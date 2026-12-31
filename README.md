@@ -1,4 +1,4 @@
-# Jovision Web UI — Resurrecting a 2015 IP Camera
+# Jovision / Hosafe IPC — Custom Web UI
 
 A modern, self-contained web interface for the **Jovision JVS-HI3518EP** (Hosafe-branded JVS-N61-NA family), replacing a dead vendor UI and turning an unconfigurable paperweight into a fully manageable camera — ready for **Frigate NVR**. It talks to the camera's own CGI API (`/cgi-bin/jvsweb.cgi`) — no middleware, no external server, just the camera and your browser.
 
